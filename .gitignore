@@ -1,0 +1,14 @@
+.DS_Store
+.idea/
+.vscode/
+*.log
+vendor/
+.env
+.env.local
+mysql_data/
+
+# Privacy: real exports stay local, never committed
+private/**
+!private/inbox/.gitkeep
+!private/evidence/.gitkeep
+!private/db_dumps/.gitkeep
