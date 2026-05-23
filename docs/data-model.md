@@ -38,8 +38,14 @@ valeur = `ALTER TABLE`. Acceptable à ce stade.
 ### 4. `rules` séparée de `transactions`
 
 Règles éditables sans toucher au code. `priority ASC` + `active=1`.
-`LIKE` côté SQL pour rester simple. Si la volumétrie monte, on remplacera
-par un `UPDATE ... JOIN` ou un index full-text.
+Les patterns restent au format SQL `LIKE` (`%GITHUB%`, `%DHL%`) parce que
+c'est lisible dans MySQL. Dans `classify.php`, ils sont traduits en regex
+PCRE côté PHP (`%` -> `.*`, `_` -> `.`) pour garder la boucle explicite et
+facile à expliquer.
+
+Limite : cette approche est volontairement simple pour une petite volumétrie.
+Si on passe à 100k+ transactions, on remplacera la boucle PHP par un
+`UPDATE ... JOIN` côté SQL, ou par une stratégie d'indexation dédiée.
 
 ### 5. `transaction_matches` plutôt qu'un FK direct
 
@@ -58,13 +64,51 @@ orphelins. Le métier ne se base pas sur la suppression — elle reste rare.
 Charset table, collation `utf8mb4_unicode_ci`, charset dans le DSN PDO.
 Sinon les umlauts (`ä`, `ö`, `ü`, `ß`) cassent silencieusement.
 
-## Schéma ER (à dessiner)
-
-À ajouter avant la fin de la S1 : diagramme Mermaid dans ce fichier.
+## Schéma ER
 
 ```mermaid
 erDiagram
-  transactions ||--o{ transaction_matches : has
-  belege       ||--o{ transaction_matches : has
-  rules        ||--|| transactions : "applied by classify.php"
+  transactions {
+    INT_UNSIGNED id PK
+    DATE booking_date
+    VARCHAR description
+    BIGINT amount_cents
+    CHAR currency
+    VARCHAR source_file
+    CHAR source_hash UK
+    ENUM status
+    VARCHAR tag
+    DATETIME imported_at
+  }
+
+  rules {
+    INT_UNSIGNED id PK
+    VARCHAR name
+    VARCHAR pattern
+    VARCHAR target_tag
+    INT priority
+    TINYINT active
+  }
+
+  belege {
+    INT_UNSIGNED id PK
+    VARCHAR beleg_number UK
+    DATE beleg_date
+    VARCHAR vendor
+    BIGINT amount_cents
+    VARCHAR file_ref
+  }
+
+  transaction_matches {
+    INT_UNSIGNED id PK
+    INT_UNSIGNED transaction_id FK
+    INT_UNSIGNED beleg_id FK
+    ENUM match_type
+    DECIMAL confidence
+    DATETIME created_at
+  }
+
+  transactions ||--o{ transaction_matches : "has matches"
+  belege ||--o{ transaction_matches : "is matched by"
+  rules ||..o{ transactions : "classify via script"
 ```

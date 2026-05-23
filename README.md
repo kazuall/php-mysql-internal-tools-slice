@@ -1,120 +1,135 @@
 # php-mysql-internal-tools-slice
 
-> ⚠️ This repo contains only **fake demo data**. Real exports stay in
-> the local-only `private/` folder, which is gitignored.
-> See [`docs/privacy.md`](docs/privacy.md).
+> Ce dépôt contient uniquement des **données de démonstration fictives**.
+> Les vrais exports restent dans le dossier local `private/`, ignoré par Git.
+> Voir [`docs/privacy.md`](docs/privacy.md).
 
-Vertical slice of an internal-tools workflow in PHP/MySQL:
-**CSV import → MySQL storage → rule-based classification → HTML overview → REST/JSON endpoint**.
+Slice verticale d'un workflow d'outillage interne en PHP/MySQL :
+**import CSV -> stockage MySQL -> classification par règles -> vue HTML -> endpoint REST/JSON**.
 
-This is a transposition in PHP/MySQL of process/data logic I maintain
-in Python/DuckDB/Streamlit. The point is to materialize the same
-craft — process modelling, data integrity, auditability — in the stack
-used for classic internal web applications.
+Ce projet transpose en PHP/MySQL une logique process/data que je maîtrise déjà
+en Python/DuckDB/Streamlit. L'objectif est de matérialiser le même savoir-faire
+dans une stack classique d'application web interne : modélisation de processus,
+intégrité des données, auditabilité, simplicité défendable.
 
-## Why this form
+## Pourquoi cette forme
 
-- **One end-to-end function**, not a wide project.
-- **Plain PHP/MySQL**, no framework — readable and defensible.
-- **Explicit design decisions** (see `docs/data-model.md`) over sophistication.
+- **Une fonction end-to-end**, pas un projet large.
+- **PHP/MySQL vanilla**, sans framework, lisible et défendable en entretien.
+- **Décisions de design explicites** plutôt que sophistication prématurée.
 
-## Stack
+## Stack technique
 
-PHP 8.2 · MySQL 8 (docker-compose) · PDO · server-rendered HTML · no Composer
+PHP 8.2 · MySQL 8 via docker-compose · PDO · HTML serveur · pas de Composer
 
-## Public / private split
+## Séparation public / privé
 
-| Folder                | Purpose                              | Committed? |
-|-----------------------|--------------------------------------|------------|
-| `data/demo/`          | Fake CSV for demo & interview        | yes        |
-| `private/inbox/`      | Real exports (local only)            | no         |
-| `private/evidence/`   | Real Belege (PDFs, scans)            | no         |
-| `private/db_dumps/`   | Local DB snapshots                   | no         |
+| Dossier               | Rôle                                  | Committé ? |
+|-----------------------|---------------------------------------|------------|
+| `data/demo/`          | CSV fictif pour démo et entretien     | oui        |
+| `private/inbox/`      | Vrais exports bancaires locaux        | non        |
+| `private/evidence/`   | Vrais Belege, PDFs, scans             | non        |
+| `private/db_dumps/`   | Snapshots locaux de base              | non        |
 
-The same code runs on both. See `docs/privacy.md`.
+Le même code fonctionne sur les données demo et privées. Voir
+[`docs/privacy.md`](docs/privacy.md).
 
-## Quick start
+## Démarrage rapide
 
 ```bash
-# 1. Configure local env
+# 1. Configurer l'environnement local
 cp .env.example .env
 
-# 2. Start MySQL (schema/*.sql is auto-applied in order on first boot)
+# 2. Démarrer MySQL
 docker compose up -d
 
-# 3. Sanity check
+# 3. Vérifier que les tables existent
 docker exec -it internal_tools_slice_mysql \
   mysql -uapp -papp internal_tools_slice -e "SHOW TABLES;"
-# expected: belege, rules, transaction_matches, transactions
+# attendu : belege, rules, transaction_matches, transactions
 
-# 4. Import demo CSV
+# 4. Importer le CSV demo
 php src/import.php data/demo/sample_transactions.csv
 
-# 5. Classify
+# 5. Classifier les transactions
 php src/classify.php
 
-# 6. Run the web UI
+# 6. Lancer l'UI web
 php -S localhost:8080 -t src/public
 
-# 7. Visit
+# 7. Ouvrir / tester
 # http://localhost:8080
 # http://localhost:8080/api/transactions.php
 # http://localhost:8080/api/transactions.php?status=classified
 # http://localhost:8080/api/transaction.php?id=1
 ```
 
-## Repo layout
+## Déroulé de démo
 
+```bash
+cp .env.example .env
+docker compose up -d
+docker exec -it internal_tools_slice_mysql mysql -uapp -papp internal_tools_slice -e "SHOW TABLES;"
+php src/import.php data/demo/sample_transactions.csv
+php src/classify.php
+php -S localhost:8080 -t src/public
+curl http://localhost:8080/api/transactions.php
 ```
+
+## Structure du dépôt
+
+```text
 php-mysql-internal-tools-slice/
-├── docker-compose.yml          MySQL 8 on port 3307
+├── docker-compose.yml          MySQL 8 sur le port 3307
 ├── .env.example
 ├── schema/
 │   ├── 001_init.sql            transactions, rules, belege, transaction_matches
-│   ├── 002_seed_rules.sql      10 initial rules
-│   └── 003_add_tag.sql         later migration: tag column on transactions
+│   ├── 002_seed_rules.sql      10 règles initiales
+│   └── 003_add_tag.sql         migration : colonne tag sur transactions
 ├── data/
 │   └── demo/
-│       └── sample_transactions.csv   German CSV (; delimiter, comma decimal)
-├── private/                    gitignored — real exports stay here
+│       └── sample_transactions.csv   CSV allemand (; et virgule décimale)
+├── private/                    ignoré par Git, vrais exports locaux
 ├── src/
-│   ├── db.php                  PDO singleton, ERRMODE_EXCEPTION, utf8mb4
-│   ├── import.php              CLI: CSV → transactions (idempotent)
-│   ├── classify.php            CLI: rules → tag + status
+│   ├── db.php                  singleton PDO, ERRMODE_EXCEPTION, utf8mb4
+│   ├── import.php              CLI : CSV -> transactions, idempotent
+│   ├── classify.php            CLI : rules -> tag + status
 │   └── public/
-│       ├── index.php           HTML overview
+│       ├── index.php           vue HTML
 │       └── api/
-│           ├── transactions.php   GET JSON list
-│           └── transaction.php    GET JSON detail
+│           ├── transactions.php   GET JSON liste
+│           └── transaction.php    GET JSON détail
 ├── docs/
-│   ├── data-model.md           Design decisions
-│   └── privacy.md              Public/private policy
-├── CLAUDE.md                   Instructions for Claude Code
+│   ├── data-model.md           décisions de design
+│   └── privacy.md              politique public/privé
+├── CLAUDE.md                   instructions pour Claude Code
 └── README.md
 ```
 
-## Status
+## Statut
 
-- [x] J1 — Schema, docker-compose, demo CSV, scaffolding, public/private split
-- [ ] J2 — Implement `import.php` (CSV read, hash, idempotent INSERT)
-- [ ] J3 — Implement `classify.php` (rules loop → tag + status)
-- [ ] J4 — Validate `api/*` endpoints end-to-end
-- [ ] J5 — Polish `index.php`, badges, filters
-- [ ] J6–7 — Finalize `docs/data-model.md`, ER diagram (Mermaid), README
+- [x] J1 — Schéma, docker-compose, CSV demo, scaffold, séparation public/privé
+- [x] J2 — Implémenter `import.php` : lecture CSV, hash, INSERT idempotent
+- [x] J3 — Implémenter `classify.php` : boucle de règles -> tag + status
+- [x] J4 — Valider l'UI et les endpoints `api/*` end-to-end
+- [x] J5 — Diagramme ER, mise à jour README, cleanup documentation
+- [ ] J6–7 — Tampon, revue finale avec Victor, répétition complète de la démo
 
-## Defensible design choices
+## Choix défendables
 
-See `docs/data-model.md` for the reasoning behind:
-- Money as `BIGINT` cents, never float.
-- `source_hash` UNIQUE for idempotent import.
-- `status` as an indexed ENUM: explicit state machine.
-- InnoDB + FK: real referential integrity.
-- utf8mb4 everywhere for umlauts and accents.
-- `tag` introduced via a later migration, not retro-fitted into `001`.
+Voir [`docs/data-model.md`](docs/data-model.md) pour le détail :
 
-## Reset
+- Montants en `BIGINT` cents, jamais en `FLOAT`.
+- `source_hash` UNIQUE pour rendre l'import idempotent.
+- `status` en `ENUM` indexé : machine à états explicite.
+- InnoDB + foreign keys : intégrité référentielle réelle.
+- `utf8mb4` partout pour les accents et umlauts.
+- `tag` ajouté via migration séparée, pas rétrofitté dans `001_init.sql`.
+- Patterns SQL `LIKE` évalués côté PHP via regex PCRE dans `classify.php`.
+
+## Réinitialisation
 
 ```bash
-docker compose down -v   # drops the MySQL volume too
-docker compose up -d     # re-applies all schema/*.sql in order
+docker compose down -v
+docker compose up -d
 ```
