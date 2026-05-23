@@ -1,70 +1,79 @@
-# Data model — décisions de design
+# Data model - design decisions
 
-Document court. Chaque décision listée ici doit pouvoir être défendue
-en entretien en deux phrases.
+This is a short technical note. Each decision should be explainable in an
+interview in two clear sentences.
 
 ## Tables
 
+```text
+transactions --< transaction_matches >-- belege
+rules         independent table, read by classify.php
 ```
-transactions ─┬─< transaction_matches >─ belege
-rules         (table indépendante, lue par classify.php)
-```
 
-## Décisions
+## Decisions
 
-### 1. Montants en `BIGINT` cents
+### 1. Amounts as `BIGINT` cents
 
-Jamais de `FLOAT` ni `DOUBLE` pour de l'argent : représentation binaire
-imprécise (0.1 + 0.2 ≠ 0.3). `DECIMAL(15,2)` aurait été acceptable, mais
-les `BIGINT` cents évitent toute ambiguïté à l'export JSON et restent
-aritmétiquement triviaux côté PHP.
+Money is never stored as `FLOAT` or `DOUBLE`. Binary floating point is not exact
+for decimal money values. `DECIMAL(15,2)` would also be acceptable, but `BIGINT`
+cents are unambiguous in JSON exports and trivial to handle in PHP arithmetic.
 
-### 2. `source_hash` UNIQUE → idempotence de l'import
+### 2. `source_hash` UNIQUE for idempotent import
 
 `source_hash = SHA256(booking_date | description | amount_cents)`.
-Rejouer l'import du même CSV ne duplique rien. Pas besoin d'état externe.
+Importing the same CSV twice does not create duplicates. No external import
+state is needed.
 
-Limite : si deux transactions réelles ont les trois champs identiques
-le même jour, l'une est rejetée. C'est acceptable à cette échelle ; à
-défendre comme volontaire, et résoluble en ajoutant un compteur de ligne
-au hash si nécessaire plus tard.
+Trade-off: if two real transactions have the same date, description, and amount,
+one of them is skipped. That is acceptable for this slice. If needed later, the
+CSV line number or another stable bank-side reference can be added to the hash.
 
-### 3. `status` en `ENUM`
+### 3. `status` as `ENUM`
 
-`'new' | 'classified' | 'matched' | 'review'`. Machine à états explicite,
-stockage compact (1-2 octets), contrôle au niveau base. Coût : ajouter une
-valeur = `ALTER TABLE`. Acceptable à ce stade.
+Allowed values are `'new'`, `'classified'`, `'matched'`, and `'review'`.
+This gives a compact and explicit state machine at database level.
 
-### 4. `rules` séparée de `transactions`
+Trade-off: adding a new state requires `ALTER TABLE`. That is acceptable at this
+stage because the workflow is intentionally small.
 
-Règles éditables sans toucher au code. `priority ASC` + `active=1`.
-Les patterns restent au format SQL `LIKE` (`%GITHUB%`, `%DHL%`) parce que
-c'est lisible dans MySQL. Dans `classify.php`, ils sont traduits en regex
-PCRE côté PHP (`%` -> `.*`, `_` -> `.`) pour garder la boucle explicite et
-facile à expliquer.
+### 4. `rules` separate from `transactions`
 
-Limite : cette approche est volontairement simple pour une petite volumétrie.
-Si on passe à 100k+ transactions, on remplacera la boucle PHP par un
-`UPDATE ... JOIN` côté SQL, ou par une stratégie d'indexation dédiée.
+Rules can be edited as data without changing PHP code. Active rules are loaded
+with `active = 1` and `ORDER BY priority ASC, id ASC`, so "first matching rule
+wins" is deterministic.
 
-### 5. `transaction_matches` plutôt qu'un FK direct
+The patterns stay in SQL `LIKE` format (`%GITHUB%`, `%DHL%`) because they are
+easy to read in MySQL. In `classify.php`, they are translated to PCRE regexes in
+PHP (`%` -> `.*`, `_` -> `.`). That keeps the J3 implementation explicit and
+easy to explain.
 
-Une transaction peut matcher plusieurs Belege (avoir fractionné, par
-exemple) et inversement. Table de liaison N-N avec `match_type` (`auto`
-ou `manual`) et `confidence` (0.000–1.000) pour rendre la décision
-auditable.
+Trade-off: this PHP-side loop is intentionally simple for small data volumes. At
+100k+ transactions, the next step would be an `UPDATE ... JOIN` on the SQL side
+or a dedicated indexing strategy.
 
-### 6. InnoDB + FK avec `ON DELETE CASCADE`
+### 5. `transaction_matches` instead of a direct foreign key
 
-Supprimer une transaction ou un Beleg supprime ses matches. Pas de matches
-orphelins. Le métier ne se base pas sur la suppression — elle reste rare.
+One transaction can match several receipts, and one receipt can be linked to
+several transactions. A many-to-many table keeps this flexible and auditable.
 
-### 7. utf8mb4 partout
+`match_type` records whether a match is `auto` or `manual`. `confidence` stores
+the score of an automatic match without hiding the decision.
 
-Charset table, collation `utf8mb4_unicode_ci`, charset dans le DSN PDO.
-Sinon les umlauts (`ä`, `ö`, `ü`, `ß`) cassent silencieusement.
+### 6. InnoDB and foreign keys with `ON DELETE CASCADE`
 
-## Schéma ER
+Deleting a transaction or receipt deletes its match rows as well. This prevents
+orphaned match records and keeps referential integrity inside MySQL.
+
+Deletion is not the main workflow, but the rule is explicit and safe for this
+small slice.
+
+### 7. `utf8mb4` everywhere
+
+The schema uses `utf8mb4`, and the PDO DSN also sets `charset=utf8mb4`.
+This prevents surprises with accents and German umlauts in transaction
+descriptions.
+
+## ER diagram
 
 ```mermaid
 erDiagram
@@ -110,5 +119,5 @@ erDiagram
 
   transactions ||--o{ transaction_matches : "has matches"
   belege ||--o{ transaction_matches : "is matched by"
-  rules ||..o{ transactions : "classify via script"
+  rules ||..o{ transactions : "applies tags via script"
 ```
